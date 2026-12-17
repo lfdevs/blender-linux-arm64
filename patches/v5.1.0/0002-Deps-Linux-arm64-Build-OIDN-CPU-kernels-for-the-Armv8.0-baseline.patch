@@ -1,0 +1,50 @@
+From 210842d6b208fdd51bdb98f9e72ebaaff44e9b6d Mon Sep 17 00:00:00 2001
+From: Jacob Kjeldahl <jacob@kjeldahl.it>
+Date: Thu, 17 Dec 2026 10:15:06 +0100
+Subject: [PATCH] Deps: Linux arm64: Build OIDN CPU kernels for the Armv8.0
+ baseline
+
+ISPC picks the build machine's CPU when no --cpu is given. The GitHub
+ubuntu-24.04-arm runners have SVE2, so ISPC treats them as a Cortex-A510
+and the OIDN CPU device is compiled with SVE instructions. Cycles
+denoising then crashes with SIGILL (at an `addvl` instruction in
+libOpenImageDenoise_device_cpu.so) on CPUs without SVE, such as Apple
+Silicon (M1/M2/M3) on Asahi Linux, Raspberry Pi 4/5 and Snapdragon X.
+
+Pass --cpu=cortex-a53 to ISPC so the kernels use NEON only.
+
+Tested on an Apple M1 Max under Asahi Linux: rebuilding
+libOpenImageDenoise_device_cpu.so.2.4.1 with this flag leaves no SVE
+instructions in it, and Cycles renders with OIDN denoising (ISA: NEON)
+instead of crashing.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../build_environment/cmake/openimagedenoise.cmake    | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/build_files/build_environment/cmake/openimagedenoise.cmake b/build_files/build_environment/cmake/openimagedenoise.cmake
+index 831a47d..36abee1 100644
+--- a/build_files/build_environment/cmake/openimagedenoise.cmake
++++ b/build_files/build_environment/cmake/openimagedenoise.cmake
+@@ -35,6 +35,17 @@ else()
+       ${OIDN_EXTRA_ARGS}
+       -DOIDN_DEVICE_CUDA=ON)
+   endif()
++
++  # Without --cpu, ISPC targets the CPU of the build machine. On a build machine
++  # with SVE (such as Neoverse V/N2 or NVIDIA Grace) the CPU kernels then contain
++  # SVE instructions and denoising crashes with SIGILL on CPUs without SVE, such
++  # as Apple Silicon or Cortex-A76. Target the Armv8.0 baseline instead.
++  if(BLENDER_PLATFORM_ARM)
++    set(OIDN_EXTRA_ARGS
++      ${OIDN_EXTRA_ARGS}
++      -DISPC_ADDITIONAL_ARGS=--cpu=cortex-a53
++    )
++  endif()
+ endif()
+ 
+ if(WIN32 AND NOT BLENDER_PLATFORM_ARM)
+-- 
+2.56.1
+
